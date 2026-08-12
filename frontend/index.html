@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZOE // HUD Interface</title>
+<style>
+  :root{
+    --bg:#05070a;
+    --accent:#ffb648;
+    --accent-dim:#8a6a2e;
+    --cyan:#4fd6ff;
+    --cyan-dim:#2b7a8f;
+    --magenta:#ff5fd8;
+    --glass:rgba(255,255,255,0.04);
+    --glass-border:rgba(255,182,72,0.25);
+    --text:#e8e6df;
+    --text-dim:#7c7c78;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:'Consolas','Courier New',monospace;color:var(--text);}
+  #canvas-bg{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;}
+
+  .hud{position:fixed;inset:0;z-index:2;pointer-events:none;padding:24px;display:grid;grid-template-columns:280px 1fr 320px;grid-template-rows:auto 1fr auto;gap:16px;}
+  .panel{background:var(--glass);border:1px solid var(--glass-border);border-radius:6px;backdrop-filter:blur(6px);padding:14px 16px;pointer-events:auto;}
+  .panel-title{font-size:11px;letter-spacing:2px;color:var(--accent);text-transform:uppercase;margin-bottom:10px;border-bottom:1px solid var(--glass-border);padding-bottom:6px;}
+
+  #status-bar{grid-column:1/4;display:flex;justify-content:space-between;align-items:center;}
+  #status-bar .label{font-size:11px;color:var(--text-dim);letter-spacing:1px;}
+  #status-bar .value{color:var(--accent);font-weight:bold;}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;margin-right:6px;box-shadow:0 0 8px var(--accent);animation:blink 1.6s infinite;}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+  #sys-panel{grid-row:2;font-size:12px;line-height:1.9;color:var(--text-dim);}
+  #sys-panel .row{display:flex;justify-content:space-between;}
+  #sys-panel .row span:last-child{color:var(--text);}
+  #sys-panel button{background:transparent;border:1px solid var(--glass-border);color:var(--accent);font-size:11px;padding:6px 10px;border-radius:4px;cursor:pointer;margin-top:10px;font-family:inherit;width:100%;}
+  #sys-panel button:hover{background:rgba(255,182,72,0.08);}
+  .mode-btn{background:transparent;border:1px solid var(--glass-border);color:var(--text-dim)!important;font-size:10px!important;padding:6px 4px!important;border-radius:4px;cursor:pointer;font-family:inherit;margin-top:0!important;width:auto!important;}
+  .mode-btn.active{color:var(--accent)!important;border-color:var(--accent);}
+
+  #log-panel{grid-row:2/4;grid-column:3;display:flex;flex-direction:column;overflow:hidden;}
+  #log-feed{flex:1;overflow-y:auto;font-size:12.5px;line-height:1.7;color:var(--text-dim);}
+  #log-feed .entry{margin-bottom:10px;}
+  #log-feed .entry .tag{color:var(--accent);}
+  #log-feed .entry .msg-text{white-space:pre-wrap;word-wrap:break-word;}
+  #log-feed .code-block{position:relative;margin:8px 0;background:rgba(0,0,0,0.4);border:1px solid var(--glass-border);border-radius:6px;overflow:hidden;}
+  #log-feed .code-block .code-lang{display:flex;justify-content:space-between;align-items:center;padding:5px 10px;background:rgba(255,182,72,0.06);font-size:10px;color:var(--accent-dim);letter-spacing:1px;text-transform:uppercase;}
+  #log-feed .code-block .copy-btn{background:transparent;border:1px solid var(--glass-border);color:var(--accent);font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;font-family:inherit;}
+  #log-feed .code-block .copy-btn:hover{background:rgba(255,182,72,0.12);}
+  #log-feed .code-block pre{margin:0;padding:10px 12px;overflow-x:auto;white-space:pre;font-size:12px;line-height:1.5;color:#c9e8ff;}
+  #log-feed .code-block code{font-family:'Consolas','Courier New',monospace;}
+  #log-feed::-webkit-scrollbar{width:4px;}
+  #log-feed::-webkit-scrollbar-thumb{background:var(--accent-dim);}
+  #cmd-input{margin-top:10px;background:transparent;border:none;border-top:1px solid var(--glass-border);color:var(--accent);font-family:inherit;font-size:13px;padding-top:8px;width:100%;outline:none;}
+  #cmd-input::placeholder{color:var(--text-dim);}
+
+  #boot-panel{grid-row:3;grid-column:1;font-size:11px;color:var(--text-dim);line-height:1.6;max-height:140px;overflow:hidden;}
+  #boot-panel .cursor{display:inline-block;width:6px;background:var(--accent);animation:blink .8s infinite;}
+  #boot-panel .hint{margin-top:8px;color:var(--accent-dim);font-size:10px;}
+
+  #core-wrap{grid-column:2;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;gap:18px;}
+
+  .corner{position:absolute;width:36px;height:36px;border:2px solid var(--cyan);opacity:.5;}
+  .corner-tl{top:0;left:10%;border-right:none;border-bottom:none;}
+  .corner-tr{top:0;right:10%;border-left:none;border-bottom:none;}
+  .corner-bl{bottom:0;left:10%;border-right:none;border-top:none;}
+  .corner-br{bottom:0;right:10%;border-left:none;border-top:none;}
+
+  .side-stats{position:absolute;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:14px;font-size:10px;color:var(--text-dim);letter-spacing:1px;}
+  .side-stats.left{left:2%;text-align:right;}
+  .side-stats.right{right:2%;text-align:left;}
+  .side-stats .stat-val{font-size:16px;color:var(--cyan);font-weight:bold;margin-top:2px;}
+  .side-stats.right .stat-val{color:var(--magenta);}
+
+  #core-ring{width:280px;height:280px;position:relative;}
+  .ring{position:absolute;border-radius:50%;top:50%;left:50%;transform:translate(-50%,-50%);}
+  #r1{width:280px;height:280px;border:1px solid var(--glass-border);animation:spin 18s linear infinite;}
+  #r2{width:220px;height:220px;border:1px dashed rgba(79,214,255,0.35);animation:spin 12s linear infinite reverse;}
+  #r3{width:160px;height:160px;border:1px solid rgba(255,95,216,0.3);box-shadow:0 0 30px var(--accent);animation:pulse 2.4s ease-in-out infinite;}
+  #r4{width:280px;height:280px;border:1px solid transparent;}
+  #r4::before{content:'';position:absolute;top:-1px;left:50%;width:4px;height:4px;background:var(--cyan);border-radius:50%;box-shadow:0 0 8px var(--cyan);}
+  @keyframes spin{from{transform:translate(-50%,-50%) rotate(0deg)}to{transform:translate(-50%,-50%) rotate(360deg)}}
+  @keyframes pulse{0%,100%{opacity:.5;box-shadow:0 0 20px var(--accent)}50%{opacity:1;box-shadow:0 0 45px var(--accent)}}
+
+  .tick{position:absolute;top:50%;left:50%;width:1px;height:140px;background:linear-gradient(to bottom, transparent 0%, var(--accent-dim) 3%, transparent 6%);transform-origin:top center;opacity:.5;}
+
+  #core-label{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;}
+  #core-label .state{font-size:13px;letter-spacing:3px;color:var(--accent);}
+  #core-label .sub{font-size:10px;color:var(--text-dim);margin-top:4px;}
+
+  #eq-bar{display:flex;align-items:flex-end;gap:3px;height:36px;}
+  #eq-bar .bar{width:4px;background:linear-gradient(to top, var(--accent), var(--cyan));border-radius:2px;animation:eq 1.2s ease-in-out infinite;}
+  @keyframes eq{0%,100%{height:20%}50%{height:100%}}
+
+  .orbit-dot{position:absolute;top:50%;left:50%;width:6px;height:6px;border-radius:50%;background:var(--magenta);box-shadow:0 0 10px var(--magenta);}
+  .orbit1{animation:orbit1 6s linear infinite;}
+  .orbit2{animation:orbit2 9s linear infinite reverse;}
+  @keyframes orbit1{from{transform:translate(-50%,-50%) rotate(0deg) translateX(160px) rotate(0deg);}to{transform:translate(-50%,-50%) rotate(360deg) translateX(160px) rotate(-360deg);}}
+  @keyframes orbit2{from{transform:translate(-50%,-50%) rotate(0deg) translateX(120px) rotate(0deg);}to{transform:translate(-50%,-50%) rotate(360deg) translateX(120px) rotate(-360deg);}}
+</style>
+</head>
+<body>
+
+<canvas id="canvas-bg"></canvas>
+
+<div class="hud">
+  <div class="panel" id="status-bar">
+    <div><span class="dot"></span><span class="label">SYSTEM</span> <span class="value">ZOE ONLINE</span></div>
+    <div class="label">MODE: <span class="value" id="mode-val">HYBRID</span></div>
+    <div class="label" id="clock">--:--:--</div>
+  </div>
+
+  <div class="panel" id="sys-panel">
+    <div class="panel-title">System</div>
+    <div class="row"><span>LLM Local</span><span>Ollama &middot; Qwen3</span></div>
+    <div class="row"><span>LLM Cloud</span><span>NVIDIA NIM</span></div>
+    <div class="row"><span>Memory</span><span id="mem-val">Local JSON &middot; idle</span></div>
+    <div class="row"><span>Vision</span><span id="vis-val">Standby</span></div>
+    <div class="row"><span>Automation</span><span id="auto-val">Standby</span></div>
+    <button onclick="triggerVision()">Analyze screen</button>
+
+    <div style="margin-top:14px;">
+      <div class="panel-title" style="margin-bottom:6px;">Brain mode</div>
+      <div style="display:flex;gap:6px;">
+        <button id="mode-auto" class="mode-btn active" onclick="setMode('auto')" style="flex:1;">Auto</button>
+        <button id="mode-local" class="mode-btn" onclick="setMode('local')" style="flex:1;">Local</button>
+        <button id="mode-cloud" class="mode-btn" onclick="setMode('cloud')" style="flex:1;">Cloud</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="boot-panel">
+    <div id="boot-lines"></div>
+    <div class="hint">Hold SPACE to talk &middot; Enter to send text</div>
+  </div>
+
+  <div id="core-wrap">
+    <div class="corner corner-tl"></div>
+    <div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div>
+    <div class="corner corner-br"></div>
+
+    <div class="side-stats left">
+      <div>LATENCY<div class="stat-val" id="stat-latency">--</div></div>
+      <div>HANDLER<div class="stat-val" id="stat-handler">--</div></div>
+    </div>
+    <div class="side-stats right">
+      <div>REQUESTS<div class="stat-val" id="stat-requests">0</div></div>
+      <div>SESSION<div class="stat-val" id="stat-session">01</div></div>
+    </div>
+
+    <div id="core-ring">
+      <div class="ring" id="r1"></div>
+      <div class="ring" id="r2"></div>
+      <div class="ring" id="r3"></div>
+      <div class="ring" id="r4"></div>
+      <div class="orbit-dot orbit1"></div>
+      <div class="orbit-dot orbit2"></div>
+      <div id="tick-container"></div>
+      <div id="core-label">
+        <div class="state" id="core-state">IDLE</div>
+        <div class="sub">awaiting input</div>
+      </div>
+    </div>
+
+    <div id="eq-bar"></div>
+  </div>
+
+  <div class="panel" id="log-panel">
+    <div class="panel-title">Activity log</div>
+    <div id="log-feed"></div>
+    <input id="cmd-input" placeholder="Type a command and press enter..." />
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const API_BASE = 'http://localhost:8000';
+const SESSION_ID = 'zoe-session';
+
+const tickContainer = document.getElementById('tick-container');
+for (let i = 0; i < 24; i++) {
+  const tick = document.createElement('div');
+  tick.className = 'tick';
+  tick.style.transform = `translate(-50%, 0) rotate(${i * 15}deg)`;
+  tickContainer.appendChild(tick);
+}
+
+const eqBar = document.getElementById('eq-bar');
+for (let i = 0; i < 14; i++) {
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  bar.style.animationDelay = (Math.random() * 1.2).toFixed(2) + 's';
+  bar.style.height = (20 + Math.random() * 60).toFixed(0) + '%';
+  eqBar.appendChild(bar);
+}
+
+const canvas = document.getElementById('canvas-bg');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(window.devicePixelRatio);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.z = 60;
+
+const PARTICLE_COUNT = 1200;
+const positions = new Float32Array(PARTICLE_COUNT * 3);
+const colors = new Float32Array(PARTICLE_COUNT * 3);
+const palette = [[1, 0.71, 0.28], [0.31, 0.84, 1], [1, 0.37, 0.85]];
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  positions[i * 3]     = (Math.random() - 0.5) * 200;
+  positions[i * 3 + 1] = (Math.random() - 0.5) * 120;
+  positions[i * 3 + 2] = (Math.random() - 0.5) * 200;
+  const c = palette[Math.floor(Math.random() * palette.length)];
+  colors[i * 3] = c[0]; colors[i * 3 + 1] = c[1]; colors[i * 3 + 2] = c[2];
+}
+const geometry = new THREE.BufferGeometry();
+geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+const material = new THREE.PointsMaterial({ size: 0.9, transparent: true, opacity: 0.7, depthWrite: false, vertexColors: true });
+const particles = new THREE.Points(geometry, material);
+scene.add(particles);
+
+const lineGeo = new THREE.BufferGeometry();
+const linePositions = [];
+for (let i = 0; i < 60; i++) {
+  const a = Math.floor(Math.random() * PARTICLE_COUNT);
+  const b = Math.floor(Math.random() * PARTICLE_COUNT);
+  linePositions.push(positions[a*3], positions[a*3+1], positions[a*3+2], positions[b*3], positions[b*3+1], positions[b*3+2]);
+}
+lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+const lineMat = new THREE.LineBasicMaterial({ color: 0x4fd6ff, transparent: true, opacity: 0.08 });
+const lines = new THREE.LineSegments(lineGeo, lineMat);
+scene.add(lines);
+
+let mouseX = 0, mouseY = 0;
+window.addEventListener('mousemove', (e) => {
+  mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+  mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  particles.rotation.y += 0.0006;
+  lines.rotation.y += 0.0006;
+  camera.position.x += (mouseX * 8 - camera.position.x) * 0.02;
+  camera.position.y += (-mouseY * 5 - camera.position.y) * 0.02;
+  camera.lookAt(scene.position);
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const bootLines = [
+  "[BOOT] initializing zoe kernel...",
+  "[OK]   local model loaded: qwen3-8b",
+  "[OK]   cloud fallback linked: nvidia nim",
+  "[OK]   memory store mounted",
+  "[OK]   vision + automation modules ready",
+  "[READY] awaiting voice or text input_"
+];
+const bootEl = document.getElementById('boot-lines');
+let li = 0, ci = 0;
+function typeBoot() {
+  if (li >= bootLines.length) return;
+  const line = bootLines[li];
+  if (ci <= line.length) {
+    bootEl.innerHTML = bootLines.slice(0, li).map(l => `<div>${l}</div>`).join('') + `<div>${line.slice(0, ci)}<span class="cursor">&nbsp;</span></div>`;
+    ci++;
+    setTimeout(typeBoot, 18);
+  } else { li++; ci = 0; setTimeout(typeBoot, 300); }
+}
+typeBoot();
+
+setInterval(() => { document.getElementById('clock').textContent = new Date().toLocaleTimeString(); }, 1000);
+
+const logFeed = document.getElementById('log-feed');
+const coreState = document.getElementById('core-state');
+const coreRing = document.getElementById('core-ring');
+const cmdInput = document.getElementById('cmd-input');
+
+let currentMode = 'auto';
+let requestCount = 0;
+
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`mode-${mode}`).classList.add('active');
+  pushLog('SYS', `mode set to ${mode.toUpperCase()}`);
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function formatMessage(text) {
+  const parts = text.split(/```(\w*)\n?([\s\S]*?)```/g);
+  let html = '';
+  for (let i = 0; i < parts.length; i++) {
+    if (i % 3 === 0) {
+      if (parts[i]) html += `<span class="msg-text">${escapeHtml(parts[i])}</span>`;
+    } else if (i % 3 === 1) {
+      const lang = parts[i] || 'code';
+      const code = parts[i + 1] || '';
+      const codeId = 'code-' + Math.random().toString(36).slice(2, 9);
+      html += `
+        <div class="code-block">
+          <div class="code-lang">
+            <span>${escapeHtml(lang)}</span>
+            <button class="copy-btn" onclick="copyCode('${codeId}', this)">Copy</button>
+          </div>
+          <pre><code id="${codeId}">${escapeHtml(code.trim())}</code></pre>
+        </div>`;
+      i++;
+    }
+  }
+  return html || `<span class="msg-text">${escapeHtml(text)}</span>`;
+}
+
+function copyCode(codeId, btn) {
+  const codeEl = document.getElementById(codeId);
+  navigator.clipboard.writeText(codeEl.textContent).then(() => {
+    const original = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = original; }, 1500);
+  });
+}
+
+function pushLog(tag, msg) {
+  const div = document.createElement('div');
+  div.className = 'entry';
+  div.innerHTML = `<span class="tag">[${escapeHtml(tag)}]</span> ${formatMessage(String(msg))}`;
+  logFeed.appendChild(div);
+  logFeed.scrollTop = logFeed.scrollHeight;
+}
+
+function setState(state) {
+  coreState.textContent = state;
+  coreRing.style.filter = (state === 'IDLE') ? 'brightness(1)' : 'brightness(1.4)';
+}
+
+cmdInput.addEventListener('keydown', async (e) => {
+  if (e.key === 'Enter' && cmdInput.value.trim()) {
+    const cmd = cmdInput.value.trim();
+    pushLog('YOU', cmd);
+    cmdInput.value = '';
+    setState('THINKING');
+    const startTime = performance.now();
+
+    try {
+      const res = await fetch(`${API_BASE}/route`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ query: cmd, session_id: SESSION_ID, mode: currentMode })
+      });
+      const data = await res.json();
+      const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+      document.getElementById('mode-val').textContent = data.handler.toUpperCase();
+      document.getElementById('stat-latency').textContent = elapsed + 's';
+      document.getElementById('stat-handler').textContent = data.handler.toUpperCase();
+      requestCount++;
+      document.getElementById('stat-requests').textContent = requestCount;
+      pushLog('SYS', `[${data.handler}] ${data.response}`);
+    } catch (err) {
+      pushLog('ERR', 'orchestrator unreachable - is uvicorn running?');
+    } finally {
+      setState('IDLE');
+    }
+  }
+});
+
+let mediaRecorder, audioChunks = [];
+
+async function startListening() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+    mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
+    mediaRecorder.onstop = sendVoiceQuery;
+    mediaRecorder.start();
+    setState('LISTENING');
+    pushLog('SYS', 'listening...');
+  } catch (err) {
+    pushLog('ERR', 'microphone access denied or unavailable');
+  }
+}
+
+function stopListening() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+}
+
+async function sendVoiceQuery() {
+  setState('THINKING');
+  const blob = new Blob(audioChunks, { type: 'audio/webm' });
+  const formData = new FormData();
+  formData.append('audio', blob, 'input.webm');
+  formData.append('session_id', SESSION_ID);
+  formData.append('mode', currentMode);
+
+  try {
+    const res = await fetch(`${API_BASE}/voice`, { method: 'POST', body: formData });
+    const data = await res.json();
+    pushLog('YOU (voice)', data.transcript);
+    pushLog('SYS', `[${data.handler}] ${data.response}`);
+    document.getElementById('mode-val').textContent = data.handler.toUpperCase();
+    document.getElementById('stat-handler').textContent = data.handler.toUpperCase();
+    requestCount++;
+    document.getElementById('stat-requests').textContent = requestCount;
+    speak(data.response);
+  } catch (err) {
+    pushLog('ERR', 'voice pipeline failed - check backend logs');
+    setState('IDLE');
+  }
+}
+
+function speak(text) {
+  setState('SPEAKING');
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 1.0;
+  utterance.onend = () => setState('IDLE');
+  window.speechSynthesis.speak(utterance);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !e.repeat && document.activeElement !== cmdInput) {
+    e.preventDefault();
+    startListening();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); stopListening(); }
+});
+
+async function triggerVision() {
+  document.getElementById('vis-val').textContent = 'Analyzing...';
+  pushLog('SYS', 'capturing screen...');
+  try {
+    const res = await fetch(`${API_BASE}/vision?source=screen`, { method: 'POST' });
+    const data = await res.json();
+    pushLog('VISION', data.response);
+    document.getElementById('vis-val').textContent = 'Active';
+    speak(data.response);
+  } catch (err) {
+    pushLog('ERR', 'vision module unreachable');
+    document.getElementById('vis-val').textContent = 'Error';
+  }
+}
+
+pushLog('SYS', 'zoe hud initialized');
+</script>
+</body>
+</html>

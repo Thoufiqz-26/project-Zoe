@@ -1,0 +1,16 @@
+# Environment secrets - NEVER commit this
+.env
+
+# Virtual environment
+backend/venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local data files
+backend/long_term_memory.json
+
+# OS junk
+.DS_Store
+Thumbs.db
